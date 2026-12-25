@@ -1,0 +1,420 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 1. Users
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?
+  username     String   @unique
+  name         String
+  avatarUrl    String?
+  bio          String?
+  googleId     String?  @unique
+  theme        String   @default("dark")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  preferences     UserPreference?
+  groupMembers    GroupMember[]
+  createdGroups   Group[]                 @relation("GroupCreator")
+  invitationsSent Invitation[]            @relation("InvitationSender")
+  categories      Category[]              @relation("CategoryCreator")
+  categoryFollows CategoryFollow[]
+  suggestions     Suggestion[]            @relation("SuggestionAuthor")
+  votes           Vote[]
+  watchProgress   WatchProgress[]
+  reviews         Review[]
+  comments        Comment[]
+  reactions       Reaction[]
+  notifications   Notification[]
+  watchParties    WatchParty[]            @relation("WatchPartyHost")
+  partyRsvps      WatchPartyRsvp[]
+  activityLogs    ActivityLog[]
+  recommendations RecommendationHistory[]
+}
+
+// 2. UserPreferences
+model UserPreference {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  favoriteGenres    String   @default("[]") // JSON array of genre names
+  dislikedGenres    String   @default("[]")
+  preferredTypes    String   @default("[\"MOVIE\",\"TV\",\"ANIME\",\"DOCUMENTARY\"]")
+  maxRuntimeMinutes Int?     @default(180)
+  favoriteTitleIds  String   @default("[]") // JSON array of EntertainmentTitle IDs
+  moodPreferences   String   @default("[]")
+  availabilityDays  String   @default("[\"Fri\",\"Sat\",\"Sun\"]")
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// 3. Groups
+model Group {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  coverUrl    String?
+  accentColor String   @default("#8B5CF6")
+  visibility  String   @default("PRIVATE") // PRIVATE | PUBLIC
+  creatorId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  creator         User                    @relation("GroupCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  members         GroupMember[]
+  invitations     Invitation[]
+  categories      Category[]
+  suggestions     Suggestion[]
+  watchParties    WatchParty[]
+  comments        Comment[]
+  activityLogs    ActivityLog[]
+  recommendations RecommendationHistory[]
+
+  @@index([visibility])
+  @@index([creatorId])
+}
+
+// 4. GroupMembers
+model GroupMember {
+  id       String   @id @default(cuid())
+  groupId  String
+  userId   String
+  role     String   @default("MEMBER") // ADMIN | MODERATOR | MEMBER
+  joinedAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+// 5. Invitations
+model Invitation {
+  id        String    @id @default(cuid())
+  groupId   String
+  code      String    @unique
+  email     String?
+  createdBy String
+  role      String    @default("MEMBER")
+  maxUses   Int       @default(10)
+  uses      Int       @default(0)
+  expiresAt DateTime
+  revoked   Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  group  Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sender User  @relation("InvitationSender", fields: [createdBy], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+  @@index([code])
+}
+
+// 6. EntertainmentTitles
+model EntertainmentTitle {
+  id              String   @id @default(cuid())
+  externalId      String?  @unique // TMDb ID (e.g. tmdb:movie:157336)
+  title           String
+  originalTitle   String?
+  contentType     String   // MOVIE | TV | ANIME | DOCUMENTARY
+  releaseYear     Int
+  genres          String   @default("[]") // JSON array
+  overview        String
+  posterUrl       String?
+  backdropUrl     String?
+  accentFrom      String   @default("#4C1D95")
+  accentTo        String   @default("#1E3A8A")
+  rating          Float    @default(0) // TMDb/IMDb score out of 10
+  voteCount       Int      @default(0)
+  popularity      Float    @default(50) // Used to detect Hidden Gems
+  runtimeMinutes  Int?     // Movie runtime or avg episode runtime
+  episodeCount    Int?     // For TV/Anime
+  seasonCount     Int?
+  trailerUrl      String?
+  streamingOn     String   @default("[]") // JSON array of platforms
+  director        String?
+  cast            String   @default("[]") // JSON array of top cast
+  language        String   @default("English")
+  tags            String   @default("[]") // JSON array e.g. ["mind-bending","cozy","slow-burn"]
+  isHiddenGem     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  categoryTitles  CategoryTitle[]
+  suggestions     Suggestion[]
+  watchProgress   WatchProgress[]
+  reviews         Review[]
+  comments        Comment[]
+  watchParties    WatchParty[]
+  recommendations RecommendationHistory[]
+
+  @@index([contentType])
+  @@index([releaseYear])
+  @@index([rating])
+}
+
+// 7. Categories
+model Category {
+  id          String   @id @default(cuid())
+  groupId     String
+  name        String
+  description String?
+  emoji       String   @default("🎬")
+  color       String   @default("#8B5CF6")
+  createdBy   String
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  group   Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  creator User             @relation("CategoryCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  titles  CategoryTitle[]
+  follows CategoryFollow[]
+
+  @@unique([groupId, name])
+  @@index([groupId])
+}
+
+// 8. CategoryTitles
+model CategoryTitle {
+  id         String   @id @default(cuid())
+  categoryId String
+  titleId    String
+  addedBy    String?
+  note       String?
+  archived   Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  addedAt    DateTime @default(now())
+
+  category Category           @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  title    EntertainmentTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, titleId])
+  @@index([titleId])
+}
+
+model CategoryFollow {
+  id         String   @id @default(cuid())
+  categoryId String
+  userId     String
+  createdAt  DateTime @default(now())
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, userId])
+}
+
+// 9. Suggestions
+model Suggestion {
+  id           String   @id @default(cuid())
+  groupId      String
+  titleId      String
+  suggestedBy  String
+  categoryId   String?
+  pitch        String?
+  status       String   @default("OPEN") // OPEN | APPROVED | ARCHIVED | WATCHED
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  group  Group              @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  title  EntertainmentTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  author User               @relation("SuggestionAuthor", fields: [suggestedBy], references: [id], onDelete: Cascade)
+  votes  Vote[]
+
+  @@unique([groupId, titleId])
+  @@index([groupId, status])
+}
+
+// 10. Votes
+model Vote {
+  id           String   @id @default(cuid())
+  suggestionId String
+  userId       String
+  value        Int      // 1 = upvote, -1 = downvote
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  suggestion Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([suggestionId, userId])
+  @@index([userId])
+}
+
+// 11. WatchProgress
+model WatchProgress {
+  id              String    @id @default(cuid())
+  userId          String
+  titleId         String
+  status          String    // WANT_TO_WATCH | WATCHING | WATCHED | DROPPED | ON_HOLD
+  episodesWatched Int       @default(0)
+  personalRating  Float?    // 1 to 10
+  startedAt       DateTime?
+  completedAt     DateTime?
+  notes           String?
+  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+
+  user  User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title EntertainmentTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, titleId])
+  @@index([titleId])
+  @@index([userId, status])
+}
+
+// 12. Reviews
+model Review {
+  id        String   @id @default(cuid())
+  userId    String
+  titleId   String
+  rating    Float    // 1 to 10
+  body      String
+  spoilers  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title EntertainmentTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, titleId])
+  @@index([titleId])
+}
+
+// 13. Comments
+model Comment {
+  id        String   @id @default(cuid())
+  userId    String
+  titleId   String
+  groupId   String?
+  parentId  String?
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     EntertainmentTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  group     Group?             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  parent    Comment?           @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[]          @relation("CommentReplies")
+  reactions Reaction[]
+
+  @@index([titleId])
+  @@index([groupId])
+  @@index([parentId])
+}
+
+// 14. Reactions
+model Reaction {
+  id        String   @id @default(cuid())
+  userId    String
+  commentId String
+  emoji     String   // e.g. "🔥", "❤️", "😂", "🤯", "👍"
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, commentId, emoji])
+  @@index([commentId])
+}
+
+// 15. Notifications
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   // SUGGESTION_ADDED | VOTE_RECEIVED | COMMENT_REPLY | PARTY_INVITE | GROUP_JOIN
+  title     String
+  message   String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+}
+
+// 16. WatchParties
+model WatchParty {
+  id           String   @id @default(cuid())
+  groupId      String
+  titleId      String
+  hostId       String
+  name         String
+  description  String?
+  proposedDate DateTime
+  dateOptions  String   @default("[]") // JSON array of { id, label, isoDate, voterIds: [] }
+  locationType String   @default("ONLINE") // ONLINE | IN_PERSON
+  locationNote String?
+  status       String   @default("PROPOSED") // PROPOSED | CONFIRMED | COMPLETED | CANCELLED
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  group Group              @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  title EntertainmentTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  host  User               @relation("WatchPartyHost", fields: [hostId], references: [id], onDelete: Cascade)
+  rsvps WatchPartyRsvp[]
+
+  @@index([groupId, proposedDate])
+}
+
+model WatchPartyRsvp {
+  id        String   @id @default(cuid())
+  partyId   String
+  userId    String
+  status    String   @default("GOING") // GOING | MAYBE | DECLINED
+  note      String?
+  updatedAt DateTime @updatedAt
+
+  party WatchParty @relation(fields: [partyId], references: [id], onDelete: Cascade)
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([partyId, userId])
+}
+
+// 17. RecommendationHistory
+model RecommendationHistory {
+  id          String   @id @default(cuid())
+  groupId     String?
+  userId      String?
+  titleId     String
+  mode        String   @default("PERFECT_MATCH") // PERFECT_MATCH | TASTE_CLASH | HIDDEN_GEM | GROUP_DECISION
+  score       Float
+  explanation String
+  metadata    String   @default("{}") // JSON breakdown
+  createdAt   DateTime @default(now())
+
+  group Group?             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title EntertainmentTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, mode])
+  @@index([userId])
+}
+
+// Activity Feed Logs
+model ActivityLog {
+  id        String   @id @default(cuid())
+  groupId   String?
+  userId    String
+  action    String   // SUGGESTED | VOTED | WATCHED | COMMENTED | REVIEWED | CATEGORY_CREATED | PARTY_CREATED | JOINED_GROUP
+  summary   String
+  meta      String   @default("{}") // JSON metadata
+  createdAt DateTime @default(now())
+
+  group Group? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, createdAt])
+  @@index([userId, createdAt])
+}
